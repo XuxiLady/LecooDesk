@@ -67,7 +67,7 @@ ApplicationWindow {
       opacity:nav.containsMouse && win.page !== index ? 0.045 : 0
       Behavior on opacity { NumberAnimation { duration:260; easing.type:Easing.OutCubic } }
      }
-     LabelText { anchors.centerIn: parent; text: modelData; color: win.page === index ? win.tone("#c7f6dc","#245d39") : win.tone("#8fa3ae","#62766a") }
+     LabelText { anchors.left: parent.left; anchors.leftMargin: 18; anchors.verticalCenter: parent.verticalCenter; text: modelData; color: win.page === index ? win.tone("#c7f6dc","#245d39") : win.tone("#8fa3ae","#62766a") }
      MouseArea { id: nav; anchors.fill: parent; hoverEnabled: true; onClicked: win.page = index }
     }
    }
