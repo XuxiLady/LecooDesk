@@ -9,6 +9,9 @@ Item {
  property bool dark:false
  property bool power:false
  property bool compact:false
+ property string noDataText:""
+ property string demoQuality:""
+ onNoDataTextChanged: canvas.requestPaint()
  signal hovered(double timestamp)
  implicitHeight:power ? 190 : 145
  function formatTime(t) { return Qt.formatTime(new Date(t),"hh:mm") }
@@ -45,8 +48,8 @@ Item {
    for(i=0;i<a.length;i++){p=a[i];v=plot.power?p.power:p.soc;if(v===null||v===undefined){has=false;previous=null;continue}count++
     if(!has||p.gap||previous&&p.t-previous.t>75000){c.moveTo(x(p.t),y(v))}else {if(!plot.power)c.lineTo(x(p.t),y(previous.soc));c.lineTo(x(p.t),y(v))}has=true;previous=p
    }c.stroke()
-   for(i=0;i<a.length;i++){p=a[i];v=plot.power?p.power:p.soc;if(v!==null&&v!==undefined&&(a.length<3||plot.power&&p.quality&&p.quality!=="模拟数据")){c.fillStyle=color;c.beginPath();c.arc(x(p.t),y(v),2,0,Math.PI*2);c.fill()}}
-   if(!count&&!plot.compact){c.fillStyle=plot.dark?"#8ca49a":"#6b8172";c.fillText("该时间范围暂无有效数据",left+20,(top+bottom)/2)}
+   for(i=0;i<a.length;i++){p=a[i];v=plot.power?p.power:p.soc;if(v!==null&&v!==undefined&&(a.length<3||plot.power&&p.quality&&p.quality!==plot.demoQuality)){c.fillStyle=color;c.beginPath();c.arc(x(p.t),y(v),2,0,Math.PI*2);c.fill()}}
+   if(!count&&!plot.compact){c.fillStyle=plot.dark?"#8ca49a":"#6b8172";c.fillText(plot.noDataText,left+20,(top+bottom)/2)}
    if(!plot.compact&&plot.cursorTime>=plot.startTime&&plot.cursorTime<=plot.endTime){c.strokeStyle=plot.dark?"#b0c7b6":"#718f7a";c.setLineDash([3,3]);c.beginPath();c.moveTo(x(plot.cursorTime),top);c.lineTo(x(plot.cursorTime),bottom);c.stroke();c.setLineDash([])}
   }
  }

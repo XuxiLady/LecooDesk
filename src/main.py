@@ -7,7 +7,9 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtNetwork import QLocalServer,QLocalSocket
 from hardware import Hardware,MockHardware
 from core import Store,Logs,ChargeSession
-from settings import DEFAULTS,WARNING_TEXT,validate_settings,valid_range,choose_log_directory
+from settings import DEFAULTS,validate_settings,valid_range,choose_log_directory
+import i18n
+from i18n import tr
 from tray import TrayManager
 from monitor import Monitor
 MOCK='--mock' in sys.argv or '--smoke' in sys.argv or pathlib.Path(sys.executable).stem.lower() in ('lecoodesk-demo','lecoodesk-diagnostics')
@@ -19,7 +21,7 @@ def experimental_data_dir():
     for arg in sys.argv[1:]:
         if arg.startswith(EC_DATA_ARG):
             path=pathlib.Path(arg[len(EC_DATA_ARG):])
-            if not path.is_absolute():raise ValueError('实验数据目录必须为绝对路径')
+            if not path.is_absolute():raise ValueError(tr('e_ec_dir'))
             return path/'LecooDesk'
     return None
 VERSION='0.3.0'
@@ -51,6 +53,7 @@ def style(app):
 
 class Controller(QObject):
     changed=Signal()
+    languageChanged=Signal()
     showRequested=Signal()
     hideRequested=Signal()
     exitRequested=Signal()
@@ -63,13 +66,17 @@ class Controller(QObject):
         self.range_save_failed=False;self.operational=False;self.accepted=False;self.started=False;self.config_error=False;self.trayAvailable=False
         self._factory=hardware_factory or (MockHardware if MOCK else Hardware)
         app_dir=pathlib.Path(install_dir) if install_dir else (pathlib.Path(sys.executable).parent if getattr(sys,'frozen',False) else ROOT.parent)
+        i18n.set_language(DEFAULTS['language'])
+        try:
+            self.cfg.update(self.store.load('settings.json',{}))
+            # Pick the language first so a settings error is shown in it.
+            i18n.set_language(self.cfg['language'] if self.cfg.get('language') in i18n.LANGUAGES else DEFAULTS['language'])
+            validate_settings(self.cfg)
+        except Exception as e:
+            self.error=tr('e_settings_file',e);self.cfg=dict(DEFAULTS);self.config_error=True
+        self.accepted=self.cfg['warningDismissed']
         path,self.log_notice=choose_log_directory(app_dir,base,MOCK)
         self.logs=Logs(path)
-        try:
-            self.cfg.update(self.store.load('settings.json',{}));validate_settings(self.cfg)
-        except Exception as e:
-            self.error='设置文件无效：'+str(e);self.cfg=dict(DEFAULTS);self.config_error=True
-        self.accepted=self.cfg['warningDismissed']
         experimental_source=None
         if not MOCK and (self.cfg['monitorSource']=='ec' or ec_data is not None or os.environ.get('LECOODESK_EC_POWER')=='1'):
             from ec_battery_source import ExperimentalBatterySource
@@ -117,16 +124,26 @@ class Controller(QObject):
     @Property('QVariantMap',notify=changed)
     def state(self):
         dark=self.cfg['theme']=='dark' or self.cfg['theme']=='system' and system_dark()
-        return dict(self.cfg,soc=self.soc,temp=self.temp,active=self.active,error=self.error,mock=MOCK,ready=self.operational,logPath=str(self.logs.root),logNotice=self.log_notice,effectiveDark=dark,warningRequired=not self.accepted,warningText=WARNING_TEXT,trayAvailable=self.trayAvailable,version=VERSION,rangeSaveFailed=self.range_save_failed)
+        return dict(self.cfg,soc=self.soc,temp=self.temp,active=self.active,error=self.error,mock=MOCK,ready=self.operational,logPath=str(self.logs.root),logNotice=self.log_notice,effectiveDark=dark,warningRequired=not self.accepted,warningText=tr('warning_text'),trayAvailable=self.trayAvailable,version=VERSION,rangeSaveFailed=self.range_save_failed)
     @Slot()
     def updateTheme(self,*args):
         app=QGuiApplication.instance()
         if app:apply_palette(app,self.state['effectiveDark'])
         self.changed.emit()
+    @Property('QVariantMap',constant=True)
+    def strings(self):return i18n.table()
+    @Slot(str)
+    def setLanguage(self,choice):
+        try:
+            if choice not in i18n.LANGUAGES:raise ValueError(tr('e_language'))
+            self.cfg['language']=choice;self.persist();i18n.set_language(choice);logging.info('language_changed %s resolved=%s',choice,i18n.language())
+            self.languageChanged.emit();self.monitor.changed.emit()
+        except Exception as e:self.fail(e)
+        self.changed.emit()
     @Slot(str)
     def setTheme(self,theme):
         try:
-            if theme not in ('system','dark','light'):raise ValueError('无效主题')
+            if theme not in ('system','dark','light'):raise ValueError(tr('e_theme'))
             self.cfg['theme']=theme;self.persist();logging.info('theme_changed %s',theme);self.updateTheme()
         except Exception as e:self.fail(e)
     def rotate(self):
@@ -139,14 +156,14 @@ class Controller(QObject):
             if self.hw:
                 snapshot=self.hw.snapshot();self.soc=snapshot['soc'];self.temp=snapshot['temperature']
                 if self.active and self.hw.pair()!=self.session.expected:
-                    self.error='阈值被外部改变。已暂停自动写入，请停止限制或退出。';self.active=False
+                    self.error=tr('e_threshold_external');self.active=False
                 logging.debug('status soc=%d temp=%d active=%s',self.soc,self.temp,self.active)
         except Exception as e:self.fail(e)
         self.changed.emit()
     @Slot(bool)
     def enable(self,v):
         try:
-            if not self.accepted or not self.session or not self.operational:raise RuntimeError('尚未确认风险，或硬件未就绪')
+            if not self.accepted or not self.session or not self.operational:raise RuntimeError(tr('e_not_ready'))
             if v:self.session.enable(self.cfg['low'],self.cfg['high'])
             else:self.session.disable()
             self.active=v;self.cfg['enabled']=v;self.error='';self.persist()
@@ -161,7 +178,7 @@ class Controller(QObject):
         previous=(self.cfg['low'],self.cfg['high'])
         was_active=self.active
         try:
-            if not valid_range(low,high):raise ValueError('两个阈值必须相差至少 10 个百分点')
+            if not valid_range(low,high):raise ValueError(tr('e_gap'))
             if self.active:self.session.enable(low,high)
             self.cfg.update(low=low,high=high)
             try:self.persist()
@@ -171,7 +188,7 @@ class Controller(QObject):
                     try:self.session.enable(*previous)
                     except Exception as rollback:
                         self.active=False
-                        raise RuntimeError('设置保存失败，且无法恢复此前区间：'+str(rollback))
+                        raise RuntimeError(tr('e_rollback',rollback))
                 raise
             self.range_save_failed=False;self.error=''
         except Exception as e:
@@ -180,15 +197,15 @@ class Controller(QObject):
     @Slot(int,int)
     def loggingOptions(self,level,hours):
         try:
-            if level not in (0,1,2) or not 1<=hours<=720:raise ValueError('日志选项无效')
+            if level not in (0,1,2) or not 1<=hours<=720:raise ValueError(tr('e_log_options'))
             self.logs.configure(level,hours);self.cfg.update(logLevel=level,hours=hours);self.persist()
         except Exception as e:self.fail(e)
         self.changed.emit()
     @Slot(bool)
     def startup(self,v):
         try:
-            if MOCK:raise RuntimeError('演示模式不修改开机任务')
-            if not getattr(sys,'frozen',False):raise RuntimeError('请使用打包后的 EXE 配置自启')
+            if MOCK:raise RuntimeError(tr('e_demo_startup'))
+            if not getattr(sys,'frozen',False):raise RuntimeError(tr('e_need_exe'))
             name='LecooDesk-'+str(os.getlogin())
             if v:
                 sid=subprocess.check_output(['whoami','/user','/fo','csv','/nh'],text=True,creationflags=0x08000000).strip().split(',')[-1].strip('"')
@@ -209,7 +226,7 @@ class Controller(QObject):
     def setMonitorSource(self,source):
         previous=self.cfg['monitorSource']
         try:
-            if source not in ('windows','ec'):raise ValueError('功率来源无效')
+            if source not in ('windows','ec'):raise ValueError(tr('e_power_source'))
             self.cfg['monitorSource']=source
             self.persist()
             self.error=''
@@ -236,7 +253,7 @@ class Controller(QObject):
             self.requestExit();return
         if self.trayAvailable:self.hideRequested.emit()
         else:
-            self.error='系统托盘当前不可用，已保留窗口。请使用“恢复并退出”结束程序。';self.changed.emit()
+            self.error=tr('e_no_tray');self.changed.emit()
     @Slot()
     def requestShow(self):self.showRequested.emit()
     @Slot()
@@ -258,7 +275,7 @@ def main():
     socket=QLocalSocket();name='LecooDesk-demo-v1' if MOCK else 'LecooDesk-hardware-v1';socket.connectToServer(name)
     if socket.waitForConnected(250):socket.write(b'show');socket.flush();socket.waitForBytesWritten(200);return 0
     QLocalServer.removeServer(name);server=QLocalServer()
-    if not server.listen(name):raise RuntimeError('无法取得单实例锁')
+    if not server.listen(name):raise RuntimeError(tr('e_single_instance'))
     c=Controller()
     qInstallMessageHandler(lambda kind,context,text:logging.getLogger('qt').log(logging.ERROR if kind in (QtMsgType.QtCriticalMsg,QtMsgType.QtFatalMsg) else logging.WARNING if kind==QtMsgType.QtWarningMsg else logging.DEBUG,'%s:%s %s',context.file,context.line,text))
     engine=QQmlApplicationEngine();engine.rootContext().setContextProperty('backend',c);engine.rootContext().setContextProperty('powerMonitor',c.monitor);engine.load(QUrl.fromLocalFile(str(ROOT/'Main.qml')))

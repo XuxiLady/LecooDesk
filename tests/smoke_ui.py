@@ -6,6 +6,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtQml import QQmlApplicationEngine,QQmlProperty
 from PySide6.QtTest import QTest
 import main
+from i18n import tr
 main.MOCK=True
 errors=[]
 def message(t,c,m):
@@ -28,15 +29,15 @@ c.thresholds(70,80);c.enable(True);assert c.active and c.hw.pair()==[80,70];c.en
 slider=w.findChild(QObject,'thresholdRange');level=w.findChild(QObject,'logLevel');hours=w.findChild(QObject,'retentionHours')
 assert slider is not None and level is not None and hours is not None
 button=w.findChild(QObject,'applyRange');status=w.findChild(QObject,'rangeStatus')
-app.processEvents();assert button.property('text')=='区间已存' and not button.property('enabled')
+app.processEvents();assert button.property('text')==tr('range_saved') and not button.property('enabled')
 QQmlProperty.write(slider,'first.value',60);QQmlProperty.write(slider,'second.value',90);level.setProperty('currentIndex',1);hours.setProperty('value',100)
 c.refresh();app.processEvents()
 assert QQmlProperty.read(slider,'first.value')==60 and QQmlProperty.read(slider,'second.value')==90
 assert level.property('currentIndex')==1 and hours.property('value')==100
-assert button.property('enabled') and button.property('text')=='应用区间'
+assert button.property('enabled') and button.property('text')==tr('range_apply')
 button.clicked.emit();app.processEvents()
 assert (c.cfg['low'],c.cfg['high'])==(60,90) and not button.property('enabled')
-c.enable(True);app.processEvents();assert button.property('text')=='区间生效'
+c.enable(True);app.processEvents();assert button.property('text')==tr('range_active')
 QQmlProperty.write(slider,'first.value',65);app.processEvents()
 assert button.property('enabled') and '60%–90%' in status.property('text')
 c.enable(False)
@@ -51,6 +52,13 @@ QTest.mouseRelease(w,Qt.LeftButton,Qt.NoModifier,target)
 assert QQmlProperty.read(slider,'first.value')==80 and QQmlProperty.read(slider,'second.value')==90, (QQmlProperty.read(slider,'first.value'),QQmlProperty.read(slider,'second.value'),pos,left.x(),right.x())
 assert left.x()+left.width()<=right.x()+0.01
 QQmlProperty.write(slider,'first.value',70);QQmlProperty.write(slider,'second.value',80);level.setProperty('currentIndex',2);hours.setProperty('value',72)
+# Switching language relabels the UI without losing unsaved choices.
+level.setProperty('currentIndex',1)
+for lang in ('en','zh','system'):
+ c.setLanguage(lang);app.processEvents()
+ assert c.cfg['language']==lang and level.property('currentIndex')==1 and level.property('displayText')==tr('log_basic')
+ assert w.property('title')==tr('window_title') and button.property('text')==tr('range_apply')
+level.setProperty('currentIndex',2)
 for theme in ('light','dark'):
  c.setTheme(theme)
  for page in range(4):

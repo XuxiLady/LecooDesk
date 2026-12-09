@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt,QObject,Signal
 from unittest.mock import patch
 from PySide6.QtTest import QSignalSpy
 import main
+from i18n import tr
 from core import Store
 from hardware import MockHardware
 from settings import choose_log_directory,DEFAULTS
@@ -61,7 +62,7 @@ class Tests(unittest.TestCase):
   d=self.make();self.assertFalse(d.cfg['monitorEnabled']);self.assertFalse(d.cfg['monitorBackground']);d.begin();self.assertIsNone(d.monitor.future);self.assertIsNone(d.monitor.history)
   d.acceptRisk(False);self.assertFalse(d.monitor.active());self.assertIsNotNone(d.monitor.history)
  def test_no_tray_does_not_hide(self):
-  c=self.make();c.acceptRisk(False);hide=QSignalSpy(c.hideRequested);c.requestClose();self.assertEqual(hide.count(),0);self.assertIn('托盘',c.error)
+  c=self.make();c.acceptRisk(False);hide=QSignalSpy(c.hideRequested);c.requestClose();self.assertEqual(hide.count(),0);self.assertEqual(tr('e_no_tray'),c.error)
  def test_theme_persistence_and_follow_system(self):
   c=self.make();self.assertEqual(c.cfg['theme'],'system');c.setTheme('dark');self.assertTrue(c.state['effectiveDark']);c.setTheme('light');self.assertFalse(c.state['effectiveDark']);d=self.make();self.assertEqual(d.cfg['theme'],'light')
   c.setTheme('system')
@@ -72,7 +73,7 @@ class Tests(unittest.TestCase):
  def test_default_logs_and_existing_choice(self):
   c=self.make();self.assertEqual(c.cfg['logLevel'],2);self.assertEqual(c.logs.root,self.root/'install'/'logs-demo');c.loggingOptions(1,48);d=self.make();self.assertEqual(d.cfg['logLevel'],1);self.assertEqual(d.cfg['hours'],48)
  def test_log_fallback(self):
-  blocked=self.root/'not-directory';blocked.write_text('x');path,notice=choose_log_directory(blocked,self.root/'fallback');self.assertEqual(path,self.root/'fallback'/'logs');self.assertIn('回退',notice)
+  blocked=self.root/'not-directory';blocked.write_text('x');path,notice=choose_log_directory(blocked,self.root/'fallback');self.assertEqual(path,self.root/'fallback'/'logs');self.assertIn(str(self.root/'fallback'/'logs'),notice)
  def test_tray_menu_hides_shows_and_restores(self):
   import tray
   class Icon(QObject):
@@ -101,7 +102,7 @@ class Tests(unittest.TestCase):
    c.requestClose();self.assertFalse(window.visible);self.assertTrue(c.active);self.assertEqual(t.icon.notifications,1)
    c.requestClose();self.assertEqual(t.icon.notifications,1)
    t.activated(Icon.Trigger);self.assertTrue(window.visible)
-   self.assertEqual(t.menu.actions()[-1].text(),'恢复原设置并退出')
+   self.assertEqual(t.menu.actions()[-1].text(),tr('tray_exit'))
    t.menu.actions()[-1].trigger();self.assertEqual(a.exits,1);self.assertFalse(t.icon.visible);self.assertEqual(hw.pair(),[0,0])
 if __name__=='__main__':unittest.main()
 

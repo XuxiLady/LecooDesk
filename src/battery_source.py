@@ -2,6 +2,7 @@
 import ctypes as c
 from ctypes import wintypes as w
 import uuid,time,json,pathlib,datetime,argparse
+from i18n import tr,canon
 class GUID(c.Structure):_fields_=[('data',c.c_ubyte*16)]
 class Interface(c.Structure):_fields_=[('size',w.DWORD),('guid',GUID),('flags',w.DWORD),('reserved',c.c_void_p)]
 class Wait(c.Structure):_fields_=[('tag',w.ULONG),('timeout',w.ULONG),('state',w.ULONG),('low',w.ULONG),('high',w.ULONG)]
@@ -34,7 +35,7 @@ def paths():
     if c.get_last_error()==259:break
     raise c.WinError(c.get_last_error())
    n=w.DWORD();s.SetupDiGetDeviceInterfaceDetailW(d,c.byref(it),None,0,c.byref(n),None)
-   if not 8<=n.value<=65536:raise RuntimeError('电池接口返回的路径长度无效')
+   if not 8<=n.value<=65536:raise RuntimeError(tr('e_path_length'))
    buf=c.create_string_buffer(n.value);c.cast(buf,c.POINTER(w.DWORD))[0]=8 if c.sizeof(c.c_void_p)==8 else 6
    if not s.SetupDiGetDeviceInterfaceDetailW(d,c.byref(it),buf,n,None,None):raise c.WinError(c.get_last_error())
    yield c.wstring_at(c.addressof(buf)+4)
@@ -50,23 +51,23 @@ def normalize(status,info):
  if soc is not None and not 0<=soc<=100:soc=None
  power=None if relative or status.rate==-2147483648 else status.rate/1000
  ac=bool(status.state&1);quality=[]
- if power is None:quality.append('功率不可用')
- if soc is None:quality.append('电量不可用')
- if not ac and (status.state&4 or power is not None and power>0):quality.append('离线却上报充电')
- if status.state&6==6:quality.append('充放电标志冲突')
- if status.state&8:quality.append('系统上报电池严重状态标志（非软件阈值告警）；请结合系统电池诊断核实')
- if power is not None and ((power>0 and not status.state&4) or (power<0 and not status.state&2)):quality.append('功率方向与充放电标志不一致，实际充放电状态未确认')
+ if power is None:quality.append(canon('q_no_power'))
+ if soc is None:quality.append(canon('q_no_soc'))
+ if not ac and (status.state&4 or power is not None and power>0):quality.append(canon('q_offline_charging'))
+ if status.state&6==6:quality.append(canon('q_flag_conflict'))
+ if status.state&8:quality.append(canon('q_critical'))
+ if power is not None and ((power>0 and not status.state&4) or (power<0 and not status.state&2)):quality.append(canon('q_direction'))
  return {'soc':soc,'power':power,'ac':ac,'quality':'；'.join(quality),'state':status.state,'source':'Windows battery QUERY_STATUS'}
 
 class NativeBatterySource:
  def sample(self):
   devices=list(paths())
-  if len(devices)!=1:raise RuntimeError('当前监测仅支持单块系统电池')
+  if len(devices)!=1:raise RuntimeError(tr('e_one_battery'))
   h=k.CreateFileW(devices[0],0x80000000,3,None,3,0,None)
   if h==w.HANDLE(-1).value:raise c.WinError(c.get_last_error())
   try:
    tag=query(h,0x294040,w.ULONG(0),w.ULONG()).value
-   if not tag:raise RuntimeError('电池标识暂不可用')
+   if not tag:raise RuntimeError(tr('e_battery_tag'))
    info=query(h,0x294044,Query(tag,0,0),Info())
    status=query(h,0x29404c,Wait(tag,0,0,0,0),Status())
    return normalize(status,info)
@@ -76,4 +77,4 @@ class DemoBatterySource:
  def sample(self):
   import math
   t=time.time()
-  return {'soc':round(65+10*math.sin(t/900),1),'power':round(12*math.sin(t/70),2),'ac':True,'quality':'模拟数据','state':1,'source':'demo'}
+  return {'soc':round(65+10*math.sin(t/900),1),'power':round(12*math.sin(t/70),2),'ac':True,'quality':canon('q_demo'),'state':1,'source':'demo'}
