@@ -5,6 +5,7 @@ ScrollView {
  id:view;clip:true;contentWidth:availableWidth
  property bool dark:false
  property var service
+ property var tr:({})
  property var modelState:service ? service.state : ({points:[],events:[],latest:{},now:Date.now(),collecting:false,error:"",enabled:true})
  property double clockNow:Date.now()
  property double anchorNow:clockNow
@@ -34,25 +35,25 @@ ScrollView {
    Layout.fillWidth:true;spacing:12
    Card { Layout.fillWidth:true;implicitHeight:83
     Column { anchors.fill:parent;anchors.margins:15;spacing:5
-     Caption{text:"电量"}
+     Caption{text:view.tr.m_soc}
      Text { text:view.modelState.latest.soc===undefined||view.modelState.latest.soc===null ? "—" : Number(view.modelState.latest.soc).toFixed(0)+"%";font.pixelSize:25;color:view.tone("#c8efd5","#245d39") }
     }
    }
    Card { Layout.fillWidth:true;implicitHeight:83
     Column { anchors.fill:parent;anchors.margins:15;spacing:5
-     Caption{text:view.modelState.latest.experimental_ec ? "电池功率 · EC 实验性" : "电池功率 · 系统上报"}
+     Caption{text:view.modelState.latest.experimental_ec ? view.tr.m_power_ec : view.tr.m_power_system}
      Text { text:view.watts(view.modelState.latest.power);font.pixelSize:25;color:view.tone("#efbf82","#986026") }
     }
    }
    Card { Layout.fillWidth:true;implicitHeight:83
     Column { anchors.fill:parent;anchors.margins:15;spacing:5
-     Caption{text:view.modelState.collecting ? "采集中 · "+view.modelState.interval+" 秒" : "采集已暂停"}
-     Caption{text:view.modelState.latest.ac===undefined ? "等待首次采样" : view.modelState.latest.ac ? "外接电源在线" : "电池供电";font.pixelSize:16}
-     Caption{text:view.modelState.latest.t ? Qt.formatTime(new Date(view.modelState.latest.t),"hh:mm:ss")+" 更新" : ""}
+     Caption{text:view.modelState.collecting ? view.tr.m_collecting.arg(view.modelState.interval) : view.tr.m_paused}
+     Caption{text:view.modelState.latest.ac===undefined ? view.tr.m_waiting : view.modelState.latest.ac ? view.tr.m_ac : view.tr.m_battery;font.pixelSize:16}
+     Caption{text:view.modelState.latest.t ? view.tr.m_updated.arg(Qt.formatTime(new Date(view.modelState.latest.t),"hh:mm:ss")) : ""}
     }
    }
   }
-  Caption { Layout.fillWidth:true;text:view.modelState.mock ? "演示模式：模拟曲线，不代表实测。" : view.modelState.latest.experimental_ec ? "EC 电量计实验性读数：正值充电、负值放电；未外部校准，不能代表适配器或整机功率。" : "正负号仅表示系统上报的充／放电方向，并非实际状态验证。本机停充时曾仍上报约 +34 W；电量下降时也不能据此认定正在充电。" }
+  Caption { Layout.fillWidth:true;text:view.modelState.mock ? view.tr.m_note_demo : view.modelState.latest.experimental_ec ? view.tr.m_note_ec : view.tr.m_note_system }
   Rectangle {
    Layout.fillWidth:true
    implicitHeight:notice.implicitHeight+20
@@ -67,32 +68,32 @@ ScrollView {
       return view.modelState.error
      var sample = view.modelState.latest
      if (!sample.experimental_ec)
-      return sample.quality ? "数据提示：" + sample.quality : ""
+      return sample.quality ? view.tr.m_data_note.arg(sample.quality) : ""
      var messages = []
      if (sample.ec_measurement_error)
-      messages.push("EC 功率未知：" + sample.ec_measurement_error)
+      messages.push(view.tr.m_ec_unknown.arg(sample.ec_measurement_error))
      if (sample.windows_quality)
-      messages.push("Windows 诊断：" + sample.windows_quality)
+      messages.push(view.tr.m_windows_diag.arg(sample.windows_quality))
      return messages.join("\n")
     }
     color:view.tone("#efbf82","#986026")
    }
   }
-  RowLayout { visible:!!view.modelState.error;Caption{text:"故障仅暂停监测，不改变充电限制。"} Button{text:"重试采集";onClicked:view.service.retry()} }
+  RowLayout { visible:!!view.modelState.error;Caption{text:view.tr.m_fault_note} Button{text:view.tr.m_retry;onClicked:view.service.retry()} }
   RowLayout {
-   Repeater { model:["10 分钟","1 小时","6 小时","24 小时"]
+   Repeater { model:[view.tr.m_10min,view.tr.m_1h,view.tr.m_6h,view.tr.m_24h]
     Button {required property int index;required property string modelData;text:modelData;flat:true;onClicked:view.selectDuration([600000,3600000,21600000,86400000][index])}
    }
    Item {Layout.fillWidth:true}
-   CheckBox {text:"跟随最新";checked:view.following;onClicked:{view.following=checked;if(checked)view.selectDuration(view.selectedEnd-view.selectedStart)}}
+   CheckBox {text:view.tr.m_follow;checked:view.following;onClicked:{view.following=checked;if(checked)view.selectDuration(view.selectedEnd-view.selectedStart)}}
   }
   Card { Layout.fillWidth:true;implicitHeight:576
    ColumnLayout {anchors.fill:parent;anchors.margins:14;spacing:4
-    Caption{text:"电量 · %";color:view.tone("#99dcb0","#35764b")}
-    TrendPlot {objectName:"socPlot";Layout.fillWidth:true;Layout.preferredHeight:125;points:view.modelState.points;events:view.modelState.events;startTime:view.selectedStart;endTime:view.selectedEnd;dark:view.dark;cursorTime:view.cursor;onHovered:function(t){view.pick(t)} }
-    Caption{text:"电池功率 · W（历史细线范围为最小值—最大值）";color:view.tone("#efbf82","#986026")}
-    TrendPlot {objectName:"powerPlot";Layout.fillWidth:true;Layout.preferredHeight:160;power:true;points:view.modelState.points;events:view.modelState.events;startTime:view.selectedStart;endTime:view.selectedEnd;dark:view.dark;cursorTime:view.cursor;onHovered:function(t){view.pick(t)} }
-    Caption {Layout.fillWidth:true;Layout.preferredHeight:47;text:view.cursor ? (view.picked ? view.timeText(view.picked.t)+"  ·  "+(view.picked.soc===null?"—":Number(view.picked.soc).toFixed(1)+"%")+"  ·  "+view.watts(view.picked.power)+(view.picked.aggregate?"  ·  30 秒聚合":"  ·  原始采样")+(view.picked.quality?"\n"+view.picked.quality:"") : "该时段无样本") : "悬停查看同一时刻的数据。虚线表示电源或采样事件；数据中断不连线。"}
+    Caption{text:view.tr.m_soc_axis;color:view.tone("#99dcb0","#35764b")}
+    TrendPlot {objectName:"socPlot";noDataText:view.tr.plot_no_data;demoQuality:view.tr.q_demo;Layout.fillWidth:true;Layout.preferredHeight:125;points:view.modelState.points;events:view.modelState.events;startTime:view.selectedStart;endTime:view.selectedEnd;dark:view.dark;cursorTime:view.cursor;onHovered:function(t){view.pick(t)} }
+    Caption{text:view.tr.m_power_axis;color:view.tone("#efbf82","#986026")}
+    TrendPlot {objectName:"powerPlot";noDataText:view.tr.plot_no_data;demoQuality:view.tr.q_demo;Layout.fillWidth:true;Layout.preferredHeight:160;power:true;points:view.modelState.points;events:view.modelState.events;startTime:view.selectedStart;endTime:view.selectedEnd;dark:view.dark;cursorTime:view.cursor;onHovered:function(t){view.pick(t)} }
+    Caption {Layout.fillWidth:true;Layout.preferredHeight:47;text:view.cursor ? (view.picked ? view.timeText(view.picked.t)+"  ·  "+(view.picked.soc===null?"—":Number(view.picked.soc).toFixed(1)+"%")+"  ·  "+view.watts(view.picked.power)+"  ·  "+(view.picked.aggregate?view.tr.m_aggregate:view.tr.m_raw)+(view.picked.quality?"\n"+view.picked.quality:"") : view.tr.m_no_sample) : view.tr.m_hover}
     Caption{text:view.timeText(view.selectedStart)+" — "+view.timeText(view.selectedEnd);Layout.fillWidth:true}
     TrendPlot {Layout.fillWidth:true;Layout.preferredHeight:35;compact:true;points:view.modelState.points;startTime:view.domainStart;endTime:view.domainEnd;dark:view.dark}
     EdgeRangeSlider {
@@ -111,10 +112,10 @@ ScrollView {
      rightBorder:"#b8752e"
      onEdited:{ view.following=false; view.cursor=0 }
     }
-    RowLayout {Button{text:"← 平移";flat:true;onClicked:{view.following=false;var delta=Math.min(selection.first.value,(selection.second.value-selection.first.value)/2);selection.first.value-=delta;selection.second.value-=delta}} Item{Layout.fillWidth:true} Caption{text:"两端缩放 / 中间平移 · 最小约 2 分钟"} Item{Layout.fillWidth:true} Button{text:"平移 →";flat:true;onClicked:{view.following=false;var delta=Math.min(100-selection.second.value,(selection.second.value-selection.first.value)/2);selection.second.value+=delta;selection.first.value+=delta}}}
+    RowLayout {Button{text:view.tr.m_pan_left;flat:true;onClicked:{view.following=false;var delta=Math.min(selection.first.value,(selection.second.value-selection.first.value)/2);selection.first.value-=delta;selection.second.value-=delta}} Item{Layout.fillWidth:true} Caption{text:view.tr.m_pan_hint} Item{Layout.fillWidth:true} Button{text:view.tr.m_pan_right;flat:true;onClicked:{view.following=false;var delta=Math.min(100-selection.second.value,(selection.second.value-selection.first.value)/2);selection.second.value+=delta;selection.first.value+=delta}}}
    }
   }
-  Caption {Layout.fillWidth:true;text:"仅保留最近 24 小时。10 分钟内保留原始采样，更早按 30 秒聚合；异常、暂停、休眠及退出期间可能留有空白。"}
+  Caption {Layout.fillWidth:true;text:view.tr.m_retention}
   Item {Layout.preferredHeight:8}
  }
 }

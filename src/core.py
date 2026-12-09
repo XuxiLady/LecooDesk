@@ -1,5 +1,6 @@
 import json,os,time,logging,logging.handlers,pathlib
 from settings import valid_range
+from i18n import tr
 class Logs:
  def __init__(self,root):self.root=root;root.mkdir(parents=True,exist_ok=True);self.handler=None
  def configure(self,level,hours):
@@ -31,15 +32,15 @@ class ChargeSession:
   old=self.store.load('recovery.json',None)
   if old is None:return
   p=old['original']
-  if not isinstance(p,list) or len(p)!=2 or any(type(v)!=int or not 0<=v<=100 for v in p):raise RuntimeError('恢复记录无效')
+  if not isinstance(p,list) or len(p)!=2 or any(type(v)!=int or not 0<=v<=100 for v in p):raise RuntimeError(tr('e_recovery'))
   self.hw.set_pair(p);self.store.remove('recovery.json');logging.info('recovered previous session original=%s',p)
  def enable(self,low,high):
-  if not valid_range(low,high):raise ValueError('上下限间隔必须至少为 10%')
-  if self.expected is not None and self.hw.pair()!=self.expected:raise RuntimeError('阈值被其他程序改变，请先停止限制')
+  if not valid_range(low,high):raise ValueError(tr('e_gap_percent'))
+  if self.expected is not None and self.hw.pair()!=self.expected:raise RuntimeError(tr('e_changed_by_other'))
   if self.original is None:
    self.original=self.hw.pair()
    if any(type(v)!=int or not 0<=v<=100 for v in self.original) or (self.original != [0,0] and self.original[0]<=self.original[1]):
-    self.original=None;raise RuntimeError('当前阈值无效，拒绝修改')
+    self.original=None;raise RuntimeError(tr('e_current_invalid'))
    self.store.save('recovery.json',{'original':self.original,'time':time.time()})
   try:self.hw.set_pair([high,low]);self.expected=[high,low];logging.info('charge_enabled lower=%d upper=%d original=%s',low,high,self.original)
   except:

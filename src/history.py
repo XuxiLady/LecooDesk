@@ -1,6 +1,7 @@
 """Bounded local history, independent of diagnostic logging."""
 import sqlite3,time,uuid,math
 from pathlib import Path
+from i18n import tr,canon
 class History:
  def __init__(self,path):
   self.path=Path(path);self.path.parent.mkdir(parents=True,exist_ok=True)
@@ -30,12 +31,12 @@ class History:
    for seg,bucket,t,n,sn,ss,sl,sh,pn,ps,pl,ph,ac,acmax,quality in groups:
     # Mark changes within a bucket as mixed; never invent a clean AC state.
     quality=(quality or '').strip(',')
-    if ac!=acmax:quality+='；电源状态变化'
+    if ac!=acmax:quality+='；'+canon('q_ac_mixed')
     self.db.execute('INSERT INTO points VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(segment,bucket) DO UPDATE SET n=n+excluded.n,sn=sn+excluded.sn,ss=ss+excluded.ss,sl=MIN(COALESCE(sl,excluded.sl),COALESCE(excluded.sl,sl)),sh=MAX(COALESCE(sh,excluded.sh),COALESCE(excluded.sh,sh)),pn=pn+excluded.pn,ps=ps+excluded.ps,pl=MIN(COALESCE(pl,excluded.pl),COALESCE(excluded.pl,pl)),ph=MAX(COALESCE(ph,excluded.ph),COALESCE(excluded.ph,ph)),quality=CASE WHEN quality=excluded.quality THEN quality ELSE quality||\';\'||excluded.quality END',(t,seg,bucket,n,sn,ss,sl,sh,pn,ps,pl,ph,ac,quality))
    self.db.execute('DELETE FROM points WHERE bucket<0 AND t<?',(cutoff,))
    # Bound event storms and timestamps even if the host clock or source behaves badly.
    self.db.execute('DELETE FROM events WHERE rowid NOT IN (SELECT rowid FROM events ORDER BY t DESC LIMIT 4096)')
-  if self.size()>18*1024*1024:raise RuntimeError('历史数据接近20MB预算，采集已暂停')
+  if self.size()>18*1024*1024:raise RuntimeError(tr('e_budget'))
  def rows(self,now):
   result=[];previous=None
   for t,seg,bucket,n,sn,ss,sl,sh,pn,ps,pl,ph,ac,quality in self.db.execute('SELECT * FROM points WHERE t>=? AND t<=? ORDER BY t',(now-86400,now+1)):
